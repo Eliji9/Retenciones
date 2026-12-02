@@ -471,17 +471,29 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
   ENDMETHOD.
   METHOD enriquecer_cai.
     " CAI por factura (HN): ZPFA_FACT_CAI se lee por CONSEC.
-    " El CONSEC se obtiene con Sociedad + Documento FI + Ejercicio desde:
+    " El CONSEC se obtiene desde:
     "   1) ZI_COM_PFA_BASE (COMPANYCODE / BELNR / MIROGJAHR -> CONSEC)
+    "      BELNR es el documento de la MIRO, no el FI: se obtiene con
+    "      I_JournalEntry (ReferenceDocumentType = RMRP,
+    "      OriginalReferenceDocument = factura MIRO + ejercicio)
     "   2) ZI_RE_PFA_H     (CompanyCode / DocumentNumber / DocumentYear -> Consec) si no está en 1)
     TYPES: BEGIN OF ty_doc_consec,
              companycode        TYPE bukrs,
              accountingdocument TYPE belnr_d,
              fiscalyear         TYPE gjahr,
              consec             TYPE sysuuid_x16,
-           END OF ty_doc_consec.
+           END OF ty_doc_consec,
+           BEGIN OF ty_doc_miro,
+             companycode        TYPE bukrs,
+             accountingdocument TYPE belnr_d,
+             fiscalyear         TYPE gjahr,
+             mirodocument       TYPE belnr_d,
+             miroyear           TYPE gjahr,
+           END OF ty_doc_miro.
     DATA lt_doc_consec TYPE SORTED TABLE OF ty_doc_consec
                        WITH NON-UNIQUE KEY companycode accountingdocument fiscalyear.
+    DATA lt_doc_miro   TYPE SORTED TABLE OF ty_doc_miro
+                       WITH NON-UNIQUE KEY companycode mirodocument miroyear.
 
     CHECK ct_result IS NOT INITIAL.
 
@@ -491,21 +503,52 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     DELETE ADJACENT DUPLICATES FROM lt_docs
       COMPARING companycode accountingdocument fiscalyear.
 
-    " --- 1. ZI_COM_PFA_BASE ---
-    SELECT companycode, belnr, mirogjahr, consec
-      FROM zi_com_pfa_base
+    " --- 0. Documento FI -> documento MIRO ---
+    SELECT companycode, accountingdocument, fiscalyear,
+           referencedocumenttype, originalreferencedocument
+      FROM i_journalentry
       FOR ALL ENTRIES IN @lt_docs
-      WHERE companycode = @lt_docs-companycode
-        AND belnr       = @lt_docs-accountingdocument
-        AND mirogjahr   = @lt_docs-fiscalyear
-      INTO TABLE @DATA(lt_base).
+      WHERE companycode        = @lt_docs-companycode
+        AND accountingdocument = @lt_docs-accountingdocument
+        AND fiscalyear         = @lt_docs-fiscalyear
+      INTO TABLE @DATA(lt_je).
 
-    LOOP AT lt_base INTO DATA(ls_base) WHERE consec IS NOT INITIAL.
-      INSERT VALUE #( companycode        = ls_base-companycode
-                      accountingdocument = ls_base-belnr
-                      fiscalyear         = ls_base-mirogjahr
-                      consec             = ls_base-consec ) INTO TABLE lt_doc_consec.
+    LOOP AT lt_je INTO DATA(ls_je).
+      IF ls_je-referencedocumenttype = 'RMRP'
+         AND ls_je-originalreferencedocument IS NOT INITIAL.
+        " OriginalReferenceDocument (AWKEY) = BELNR MIRO (10) + GJAHR (4)
+        INSERT VALUE #( companycode        = ls_je-companycode
+                        accountingdocument = ls_je-accountingdocument
+                        fiscalyear         = ls_je-fiscalyear
+                        mirodocument       = ls_je-originalreferencedocument(10)
+                        miroyear           = ls_je-originalreferencedocument+10(4) )
+               INTO TABLE lt_doc_miro.
+      ENDIF.
     ENDLOOP.
+
+    " --- 1. ZI_COM_PFA_BASE (por documento MIRO) ---
+    IF lt_doc_miro IS NOT INITIAL.
+      SELECT companycode, belnr, mirogjahr, consec
+        FROM zi_com_pfa_base
+        FOR ALL ENTRIES IN @lt_doc_miro
+        WHERE companycode = @lt_doc_miro-companycode
+          AND belnr       = @lt_doc_miro-mirodocument
+          AND mirogjahr   = @lt_doc_miro-miroyear
+        INTO TABLE @DATA(lt_base).
+
+      " Se guarda el CONSEC con la llave del documento FI del reporte
+      LOOP AT lt_base INTO DATA(ls_base) WHERE consec IS NOT INITIAL.
+        LOOP AT lt_doc_miro INTO DATA(ls_miro)
+          WHERE companycode  = ls_base-companycode
+            AND mirodocument = ls_base-belnr
+            AND miroyear     = ls_base-mirogjahr.
+          INSERT VALUE #( companycode        = ls_miro-companycode
+                          accountingdocument = ls_miro-accountingdocument
+                          fiscalyear         = ls_miro-fiscalyear
+                          consec             = ls_base-consec ) INTO TABLE lt_doc_consec.
+        ENDLOOP.
+      ENDLOOP.
+    ENDIF.
 
     " --- 2. ZI_RE_PFA_H (solo documentos que no se encontraron en 1) ---
     "     CompanyCode / DocumentNumber (belnr) / DocumentYear (gjahr) -> Consec
