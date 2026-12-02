@@ -473,8 +473,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     " CAI por factura (HN): ZPFA_FACT_CAI se lee por CONSEC.
     " El CONSEC se obtiene con Sociedad + Documento FI + Ejercicio desde:
     "   1) ZI_COM_PFA_BASE (COMPANYCODE / BELNR / MIROGJAHR -> CONSEC)
-    "   2) ZI_RE_PFA_H     (CompanyCode / DocumentNumber / DocumentYear -> Consec)
-    " Se toma el primer CONSEC de cualquiera de las dos que tenga CAI.
+    "   2) ZI_RE_PFA_H     (CompanyCode / DocumentNumber / DocumentYear -> Consec) si no está en 1)
     TYPES: BEGIN OF ty_doc_consec,
              companycode        TYPE bukrs,
              accountingdocument TYPE belnr_d,
@@ -508,10 +507,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
                       consec             = ls_base-consec ) INTO TABLE lt_doc_consec.
     ENDLOOP.
 
-    " --- 2. ZI_RE_PFA_H ---
-    "     Se agregan TODOS los Consec, aunque el documento ya esté en 1):
-    "     el documento puede tener en ZI_COM_PFA_BASE un CONSEC sin CAI
-    "     y el CAI estar asociado al Consec de ZI_RE_PFA_H.
+    " --- 2. ZI_RE_PFA_H (solo documentos que no se encontraron en 1) ---
     "     CompanyCode / DocumentNumber (belnr) / DocumentYear (gjahr) -> Consec
     SELECT consec, companycode, documentnumber, documentyear
       FROM zi_re_pfa_h
@@ -522,10 +518,14 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
       INTO TABLE @DATA(lt_reh).
 
     LOOP AT lt_reh INTO DATA(ls_reh) WHERE consec IS NOT INITIAL.
-      INSERT VALUE #( companycode        = ls_reh-companycode
-                      accountingdocument = ls_reh-documentnumber
-                      fiscalyear         = ls_reh-documentyear
-                      consec             = ls_reh-consec ) INTO TABLE lt_doc_consec.
+      IF NOT line_exists( lt_doc_consec[ companycode        = ls_reh-companycode
+                                         accountingdocument = ls_reh-documentnumber
+                                         fiscalyear         = ls_reh-documentyear ] ).
+        INSERT VALUE #( companycode        = ls_reh-companycode
+                        accountingdocument = ls_reh-documentnumber
+                        fiscalyear         = ls_reh-documentyear
+                        consec             = ls_reh-consec ) INTO TABLE lt_doc_consec.
+      ENDIF.
     ENDLOOP.
 
     CHECK lt_doc_consec IS NOT INITIAL.
