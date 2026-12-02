@@ -47,6 +47,11 @@ CLASS zcl_fiap_ret_log DEFINITION
              withholdingbaseamountfc TYPE wt_bs1, "wt_qsshb,
              withholdingtaxamountfc  TYPE wt_wt1, "wt_qbshb,
              currency                TYPE waers,
+             invoicegrossamountcurrency TYPE waers, "Moneda documento
+             withholdingbasecurrency    TYPE waers, "Moneda local (sociedad)
+             withholdingtaxcurrency     TYPE waers, "Moneda local (sociedad)
+             withholdingbasecurrencyfc  TYPE waers, "Moneda documento
+             withholdingtaxcurrencyfc   TYPE waers, "Moneda documento
              documentseries          TYPE char16,
              concept                 TYPE char1,
              productgroup            TYPE matkl,
@@ -306,6 +311,10 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
         <fs>-documentdate     = ls_bkpf-documentdate.
         <fs>-postingdate      = ls_bkpf-postingdate.
         <fs>-currency         = ls_bkpf-transactioncurrency.
+        " Total Factura y montos ME están en moneda del documento
+        <fs>-invoicegrossamountcurrency = ls_bkpf-transactioncurrency.
+        <fs>-withholdingbasecurrencyfc  = ls_bkpf-transactioncurrency.
+        <fs>-withholdingtaxcurrencyfc   = ls_bkpf-transactioncurrency.
         <fs>-supplierinvoice  = ls_bkpf-documentreferenceid.
         <fs>-documenttype     = ls_bkpf-accountingdocumenttype.
         READ TABLE lt_ekbe INTO DATA(ls_ekbe) WITH KEY materialdocument     = <fs>-accountingdocument
@@ -442,7 +451,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     SORT lt_result BY companycode.
     DELETE ADJACENT DUPLICATES FROM lt_result COMPARING companycode.
     IF lt_result IS NOT INITIAL.
-      SELECT companycode, companycodename, country
+      SELECT companycode, companycodename, country, currency
         FROM i_companycode
         FOR ALL ENTRIES IN @lt_result
         WHERE companycode EQ @lt_result-companycode
@@ -453,6 +462,9 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
         IF sy-subrc EQ 0.
           <fs_res>-companycodename = ls_t001-companycodename.
           <fs_res>-country         = ls_t001-country.
+          " Montos ML están en moneda local de la sociedad
+          <fs_res>-withholdingbasecurrency = ls_t001-currency.
+          <fs_res>-withholdingtaxcurrency  = ls_t001-currency.
         ENDIF.
       ENDLOOP.
     ENDIF.

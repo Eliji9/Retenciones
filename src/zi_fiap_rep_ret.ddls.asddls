@@ -125,34 +125,49 @@ define root custom entity ZI_FIAP_REP_RET
   @UI.lineItem: [{ position: 61 }]
       @UI.fieldGroup: [{ qualifier: 'Documento', position: 100 }]
   ClearingDate                   : abap.dats(8);
+  // Montos sin moneda asociada (solo importe); la moneda va en su propia columna
   @EndUserText.label: 'Total Factura'
   @UI.lineItem: [{ position: 70 }]
-  @Semantics.amount.currencyCode: 'Currency'
       @UI.fieldGroup: [{ qualifier: 'Retencion', position: 40 }]
-  InvoiceGrossAmount             : abap.curr(23,2);
+  InvoiceGrossAmount                : abap.dec(23,2);
+  @EndUserText.label: 'Moneda Total Factura'
+  @UI.lineItem: [{ position: 70.5 }]
+      @UI.fieldGroup: [{ qualifier: 'Retencion', position: 45 }]
+  InvoiceGrossAmountCurrency        : abap.char(5);
   @EndUserText.label: 'Monto Sujeto Ret. ML'
   @UI.lineItem: [{ position: 71 }]
-  @Semantics.amount.currencyCode: 'Currency'
       @UI.fieldGroup: [{ qualifier: 'Retencion', position: 50 }]
-  WithholdingBaseAmount           : abap.curr(23,2);
+  WithholdingBaseAmount             : abap.dec(23,2);
+  @EndUserText.label: 'Moneda Sujeto Ret. ML'
+  @UI.lineItem: [{ position: 71.5 }]
+      @UI.fieldGroup: [{ qualifier: 'Retencion', position: 55 }]
+  WithholdingBaseCurrency           : abap.char(5);
   @EndUserText.label: 'Monto Ret. ML'
   @UI.lineItem: [{ position: 72 }]
-  @Semantics.amount.currencyCode: 'Currency'
       @UI.fieldGroup: [{ qualifier: 'Retencion', position: 60 }]
-  WithholdingTaxAmount            : abap.curr(23,2);
+  WithholdingTaxAmount              : abap.dec(23,2);
+  @EndUserText.label: 'Moneda Ret. ML'
+  @UI.lineItem: [{ position: 72.5 }]
+      @UI.fieldGroup: [{ qualifier: 'Retencion', position: 65 }]
+  WithholdingTaxCurrency            : abap.char(5);
   @EndUserText.label: 'Monto Sujeto Ret. ME'
   @UI.lineItem: [{ position: 73 }]
-  @Semantics.amount.currencyCode: 'Currency' 
       @UI.fieldGroup: [{ qualifier: 'Retencion', position: 70 }]
-  WithholdingBaseAmountFC           : abap.curr(23,2);
+  WithholdingBaseAmountFC           : abap.dec(23,2);
+  @EndUserText.label: 'Moneda Sujeto Ret. ME'
+  @UI.lineItem: [{ position: 73.5 }]
+      @UI.fieldGroup: [{ qualifier: 'Retencion', position: 75 }]
+  WithholdingBaseCurrencyFC         : abap.char(5);
   @EndUserText.label: 'Monto Ret. ME'
   @UI.lineItem: [{ position: 74 }]
-  @Semantics.amount.currencyCode: 'Currency'
       @UI.fieldGroup: [{ qualifier: 'Retencion', position: 80 }]
-  WithholdingTaxAmountFC             : abap.curr(23,2);
-  @EndUserText.label: 'Moneda'
-  @Semantics.currencyCode: true
-  Currency                          : abap.cuky(5);
+  WithholdingTaxAmountFC            : abap.dec(23,2);
+  @EndUserText.label: 'Moneda Ret. ME'
+  @UI.lineItem: [{ position: 74.5 }]
+      @UI.fieldGroup: [{ qualifier: 'Retencion', position: 85 }]
+  WithholdingTaxCurrencyFC          : abap.char(5);
+  @EndUserText.label: 'Moneda Documento'
+  Currency                          : abap.char(5);
   @EndUserText.label: 'Serie'
   @UI.lineItem: [{ position: 80 }]
       @UI.fieldGroup: [{ qualifier: 'Documento', position: 140 }]
