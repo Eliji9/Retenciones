@@ -61,6 +61,23 @@ METHOD if_rap_query_provider~select.
     CREATE OBJECT mo_logica.
     lt_result = mo_logica->obtiene_datos( ls_filtros ).
 
+    " --- 2b. Filtros por cualquier campo ("Adaptar filtros") ---
+    " Los filtros anteriores ya se aplican en la lectura; aquí se aplican
+    " todos los que lleguen (p. ej. Fecha Compensación) sobre el resultado.
+    LOOP AT lt_ranges INTO DATA(ls_rango).
+      DATA(lt_rango) = ls_rango-range.
+      LOOP AT lt_result ASSIGNING FIELD-SYMBOL(<ls_fila>).
+        ASSIGN COMPONENT ls_rango-name OF STRUCTURE <ls_fila> TO FIELD-SYMBOL(<lv_valor>).
+        IF sy-subrc <> 0.
+          EXIT. " el campo no existe en el resultado: no se filtra
+        ENDIF.
+        IF <lv_valor> NOT IN lt_rango.
+          DELETE lt_result.
+        ENDIF.
+        UNASSIGN <lv_valor>.
+      ENDLOOP.
+    ENDLOOP.
+
     " --- 3. Búsqueda libre (campo "Buscar") ---
     DATA(lv_search) = io_request->get_search_expression( ).
     IF lv_search IS NOT INITIAL.

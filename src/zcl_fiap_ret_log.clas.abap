@@ -35,7 +35,7 @@ CLASS zcl_fiap_ret_log DEFINITION
              accountingdocumentitem  TYPE buzei,
              fiscalyear              TYPE n LENGTH 4,
              documenttype            TYPE blart,
-             supplierinvoice         TYPE c LENGTH 20, "xblnr1 + guiones
+             supplierinvoice         TYPE c LENGTH 25, "Texto cabecera (BKTXT)
              taxreference            TYPE char36,
              cai                     TYPE c LENGTH 40,
              documentdate            TYPE bldat,
@@ -79,6 +79,7 @@ CLASS zcl_fiap_ret_log DEFINITION
              accountingdocumenttype TYPE blart,
              transactioncurrency    TYPE waers,
              documentreferenceid    TYPE fis_xblnr1,
+             accountingdocumentheadertext TYPE bktxt,
              transactioncode        TYPE tcode,
            END OF ty_bkpf.
 
@@ -274,7 +275,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     " Equivalente a: SELECT * FROM bsak/bsik/bseg/bkpf ...
     SELECT accountingdocument, companycode, fiscalyear, documentdate,
            postingdate, accountingdocumenttype, transactioncurrency,
-           documentreferenceid, transactioncode
+           documentreferenceid, accountingdocumentheadertext, transactioncode
       FROM i_journalentry
       FOR ALL ENTRIES IN @ct_result
       WHERE companycode          = @ct_result-companycode
@@ -315,7 +316,8 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
         <fs>-invoicegrossamountcurrency = ls_bkpf-transactioncurrency.
         <fs>-withholdingbasecurrencyfc  = ls_bkpf-transactioncurrency.
         <fs>-withholdingtaxcurrencyfc   = ls_bkpf-transactioncurrency.
-        <fs>-supplierinvoice  = ls_bkpf-documentreferenceid.
+        " Núm. Doc. Factura: texto de cabecera del documento contable (BKPF-BKTXT)
+        <fs>-supplierinvoice  = ls_bkpf-accountingdocumentheadertext.
         <fs>-documenttype     = ls_bkpf-accountingdocumenttype.
         READ TABLE lt_ekbe INTO DATA(ls_ekbe) WITH KEY materialdocument     = <fs>-accountingdocument
                                                        materialdocumentyear = <fs>-fiscalyear.
