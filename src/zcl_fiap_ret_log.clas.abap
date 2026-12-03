@@ -389,7 +389,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     CHECK ct_result IS NOT INITIAL.
     SELECT supplier, addressid, organizationbpname1, taxnumber1, taxnumber2, phonenumber1,
            taxnumberresponsible
-      FROM i_supplier
+      FROM i_supplier WITH PRIVILEGED ACCESS "sin DCL: datos del proveedor visibles para todo usuario del reporte
       FOR ALL ENTRIES IN @ct_result
       WHERE supplier = @ct_result-supplier
       INTO TABLE @DATA(lt_supplier).               "#EC CI_NO_TRANSFORM
