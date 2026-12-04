@@ -479,12 +479,22 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     "      I_JournalEntry (ReferenceDocumentType = RMRP,
     "      OriginalReferenceDocument = factura MIRO + ejercicio)
     "   2) ZI_RE_PFA_H     (CompanyCode / DocumentNumber / DocumentYear -> Consec) si no está en 1)
+    " El CAI se lee según el origen del CONSEC:
+    "   - origen 1 (ZI_COM_PFA_BASE) -> ZPFA_FACT_CAI
+    "   - origen 2 (ZI_RE_PFA_H)     -> ZI_RE_COM_PFA_CAI
     TYPES: BEGIN OF ty_doc_consec,
              companycode        TYPE bukrs,
              accountingdocument TYPE belnr_d,
              fiscalyear         TYPE gjahr,
+             origen             TYPE c LENGTH 1, "B = PFA base, R = RE PFA
              consec             TYPE sysuuid_x16,
            END OF ty_doc_consec,
+           tt_doc_consec TYPE STANDARD TABLE OF ty_doc_consec WITH EMPTY KEY,
+           BEGIN OF ty_cai,
+             origen TYPE c LENGTH 1,
+             consec TYPE sysuuid_x16,
+             cai    TYPE c LENGTH 40,
+           END OF ty_cai,
            BEGIN OF ty_doc_miro,
              companycode        TYPE bukrs,
              accountingdocument TYPE belnr_d,
@@ -496,6 +506,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
                        WITH NON-UNIQUE KEY companycode accountingdocument fiscalyear.
     DATA lt_doc_miro   TYPE SORTED TABLE OF ty_doc_miro
                        WITH NON-UNIQUE KEY companycode mirodocument miroyear.
+    DATA lt_cai        TYPE SORTED TABLE OF ty_cai WITH UNIQUE KEY origen consec.
 
     CHECK ct_result IS NOT INITIAL.
 
@@ -547,6 +558,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
           INSERT VALUE #( companycode        = ls_miro-companycode
                           accountingdocument = ls_miro-accountingdocument
                           fiscalyear         = ls_miro-fiscalyear
+                          origen             = 'B'
                           consec             = ls_base-consec ) INTO TABLE lt_doc_consec.
         ENDLOOP.
       ENDLOOP.
@@ -569,19 +581,43 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
         INSERT VALUE #( companycode        = ls_reh-companycode
                         accountingdocument = ls_reh-documentnumber
                         fiscalyear         = ls_reh-documentyear
+                        origen             = 'R'
                         consec             = ls_reh-consec ) INTO TABLE lt_doc_consec.
       ENDIF.
     ENDLOOP.
 
     CHECK lt_doc_consec IS NOT INITIAL.
 
-    " --- 3. ZPFA_FACT_CAI ---
-    SELECT consec, cai
-      FROM zpfa_fact_cai
-      FOR ALL ENTRIES IN @lt_doc_consec
-      WHERE consec = @lt_doc_consec-consec
-      INTO TABLE @DATA(lt_cai).
-    SORT lt_cai BY consec.
+    " --- 3. Leer CAI según el origen del CONSEC ---
+    " 3a. CONSEC de ZI_COM_PFA_BASE -> ZPFA_FACT_CAI (sin cambios)
+    DATA(lt_dc_base) = VALUE tt_doc_consec( FOR ls_d IN lt_doc_consec
+                                            WHERE ( origen = 'B' ) ( ls_d ) ).
+    IF lt_dc_base IS NOT INITIAL.
+      SELECT consec, cai
+        FROM zpfa_fact_cai
+        FOR ALL ENTRIES IN @lt_dc_base
+        WHERE consec = @lt_dc_base-consec
+        INTO TABLE @DATA(lt_cai_base).
+      LOOP AT lt_cai_base INTO DATA(ls_cai_base).
+        INSERT VALUE #( origen = 'B' consec = ls_cai_base-consec cai = ls_cai_base-cai )
+               INTO TABLE lt_cai.
+      ENDLOOP.
+    ENDIF.
+
+    " 3b. UUID de ZI_RE_PFA_H -> ZI_RE_COM_PFA_CAI
+    DATA(lt_dc_re) = VALUE tt_doc_consec( FOR ls_d IN lt_doc_consec
+                                          WHERE ( origen = 'R' ) ( ls_d ) ).
+    IF lt_dc_re IS NOT INITIAL.
+      SELECT consec, cai
+        FROM zi_re_com_pfa_cai
+        FOR ALL ENTRIES IN @lt_dc_re
+        WHERE consec = @lt_dc_re-consec
+        INTO TABLE @DATA(lt_cai_re).
+      LOOP AT lt_cai_re INTO DATA(ls_cai_re).
+        INSERT VALUE #( origen = 'R' consec = ls_cai_re-consec cai = ls_cai_re-cai )
+               INTO TABLE lt_cai.
+      ENDLOOP.
+    ENDIF.
 
     " --- 4. Asignar CAI al resultado ---
     LOOP AT ct_result ASSIGNING FIELD-SYMBOL(<fs_res>).
@@ -590,7 +626,8 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
           AND accountingdocument = <fs_res>-accountingdocument
           AND fiscalyear         = <fs_res>-fiscalyear.
         READ TABLE lt_cai INTO DATA(ls_cai)
-          WITH KEY consec = ls_dc-consec BINARY SEARCH.
+          WITH TABLE KEY origen = ls_dc-origen
+                         consec = ls_dc-consec.
         IF sy-subrc = 0 AND ls_cai-cai IS NOT INITIAL.
           <fs_res>-cai = ls_cai-cai.
           " Factura con CAI (HN): formato 000-000-00-00000000
