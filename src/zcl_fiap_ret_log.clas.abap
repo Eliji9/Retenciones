@@ -36,6 +36,7 @@ CLASS zcl_fiap_ret_log DEFINITION
              fiscalyear              TYPE n LENGTH 4,
              documenttype            TYPE blart,
              supplierinvoice         TYPE c LENGTH 25, "Texto cabecera (BKTXT)
+             invoicereference        TYPE fis_xblnr1,  "Referencia factura (XBLNR), uso interno
              taxreference            TYPE char36,
              cai                     TYPE c LENGTH 40,
              documentdate            TYPE bldat,
@@ -132,6 +133,8 @@ CLASS zcl_fiap_ret_log DEFINITION
 
     METHODS enriquecer_cai
       CHANGING ct_result TYPE tt_retenciones.
+    METHODS enriquecer_cai_rango
+      CHANGING ct_result TYPE tt_retenciones.
     METHODS formatear_num_factura
       IMPORTING iv_factura        TYPE ty_retencion-supplierinvoice
       RETURNING VALUE(rv_factura) TYPE ty_retencion-supplierinvoice.
@@ -168,6 +171,8 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     enriquecer_datos_z( EXPORTING is_filtros = is_filtros
                          CHANGING ct_result  = mt_with ).
     enriquecer_cai( CHANGING ct_result = mt_with ).
+    " Filas que siguen sin CAI: rango de facturas en ZPFA_CAI
+    enriquecer_cai_rango( CHANGING ct_result = mt_with ).
 
     SORT mt_with BY companycode accountingdocument fiscalyear
                     accountingdocumentitem withholdingtaxtype.
@@ -318,6 +323,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
         <fs>-withholdingtaxcurrencyfc   = ls_bkpf-transactioncurrency.
         " Núm. Doc. Factura: texto de cabecera del documento contable (BKPF-BKTXT)
         <fs>-supplierinvoice  = ls_bkpf-accountingdocumentheadertext.
+        <fs>-invoicereference = ls_bkpf-documentreferenceid.
         <fs>-documenttype     = ls_bkpf-accountingdocumenttype.
         READ TABLE lt_ekbe INTO DATA(ls_ekbe) WITH KEY materialdocument     = <fs>-accountingdocument
                                                        materialdocumentyear = <fs>-fiscalyear.
@@ -637,6 +643,146 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
       ENDLOOP.
     ENDLOOP.
   ENDMETHOD.
+  METHOD enriquecer_cai_rango.
+    " 3ra búsqueda del CAI: solo para las filas que siguen sin CAI después
+    " de ZPFA_FACT_CAI / ZI_RE_COM_PFA_CAI. Tabla ZPFA_CAI:
+    "   LIFNR = acreedor, EKORG = organización de compras,
+    "   FACTL <= referencia de la factura (XBLNR) <= FACTH
+    " Organización de compras: la del pedido de la MIRO; si el documento no
+    " viene de una MIRO con pedido, las organizaciones de compras de la sociedad.
+    TYPES: BEGIN OF ty_doc,
+             companycode        TYPE bukrs,
+             accountingdocument TYPE belnr_d,
+             fiscalyear         TYPE gjahr,
+             mirodocument       TYPE belnr_d,
+             miroyear           TYPE gjahr,
+           END OF ty_doc,
+           BEGIN OF ty_org,
+             companycode        TYPE bukrs,
+             accountingdocument TYPE belnr_d,
+             fiscalyear         TYPE gjahr,
+             ekorg              TYPE ekorg,
+           END OF ty_org.
+    DATA lt_doc TYPE STANDARD TABLE OF ty_doc WITH EMPTY KEY.
+    DATA lt_org TYPE SORTED TABLE OF ty_org
+                WITH NON-UNIQUE KEY companycode accountingdocument fiscalyear.
+
+    " Filas pendientes de CAI
+    DATA(lt_pend) = ct_result.
+    DELETE lt_pend WHERE cai IS NOT INITIAL
+                      OR supplier IS INITIAL
+                      OR invoicereference IS INITIAL.
+    CHECK lt_pend IS NOT INITIAL.
+    SORT lt_pend BY companycode accountingdocument fiscalyear.
+    DELETE ADJACENT DUPLICATES FROM lt_pend
+      COMPARING companycode accountingdocument fiscalyear.
+
+    " --- 1. Documento FI -> documento MIRO ---
+    SELECT companycode, accountingdocument, fiscalyear,
+           referencedocumenttype, originalreferencedocument
+      FROM i_journalentry
+      FOR ALL ENTRIES IN @lt_pend
+      WHERE companycode        = @lt_pend-companycode
+        AND accountingdocument = @lt_pend-accountingdocument
+        AND fiscalyear         = @lt_pend-fiscalyear
+      INTO TABLE @DATA(lt_je).
+
+    LOOP AT lt_je INTO DATA(ls_je)
+      WHERE referencedocumenttype = 'RMRP'
+        AND originalreferencedocument IS NOT INITIAL.
+      APPEND VALUE #( companycode        = ls_je-companycode
+                      accountingdocument = ls_je-accountingdocument
+                      fiscalyear         = ls_je-fiscalyear
+                      mirodocument       = ls_je-originalreferencedocument(10)
+                      miroyear           = ls_je-originalreferencedocument+10(4) ) TO lt_doc.
+    ENDLOOP.
+
+    " --- 2. Organización de compras del pedido de la MIRO ---
+    IF lt_doc IS NOT INITIAL.
+      SELECT ref~supplierinvoice, ref~fiscalyear, po~purchasingorganization
+        FROM i_suplrinvcitempurordrefapi01 AS ref
+        INNER JOIN i_purchaseorderapi01 AS po
+          ON po~purchaseorder = ref~purchaseorder
+        FOR ALL ENTRIES IN @lt_doc
+        WHERE ref~supplierinvoice = @lt_doc-mirodocument
+          AND ref~fiscalyear      = @lt_doc-miroyear
+        INTO TABLE @DATA(lt_po_org).
+
+      LOOP AT lt_doc INTO DATA(ls_doc).
+        LOOP AT lt_po_org INTO DATA(ls_po_org)
+          WHERE supplierinvoice = ls_doc-mirodocument
+            AND fiscalyear      = ls_doc-miroyear.
+          INSERT VALUE #( companycode        = ls_doc-companycode
+                          accountingdocument = ls_doc-accountingdocument
+                          fiscalyear         = ls_doc-fiscalyear
+                          ekorg              = ls_po_org-purchasingorganization )
+                 INTO TABLE lt_org.
+        ENDLOOP.
+      ENDLOOP.
+    ENDIF.
+
+    " --- 3. Sin pedido: organizaciones de compras de la sociedad ---
+    SELECT purchasingorganization, companycode
+      FROM i_purchasingorganization
+      FOR ALL ENTRIES IN @lt_pend
+      WHERE companycode = @lt_pend-companycode
+      INTO TABLE @DATA(lt_org_soc).
+
+    LOOP AT lt_pend INTO DATA(ls_pend).
+      IF NOT line_exists( lt_org[ companycode        = ls_pend-companycode
+                                  accountingdocument = ls_pend-accountingdocument
+                                  fiscalyear         = ls_pend-fiscalyear ] ).
+        LOOP AT lt_org_soc INTO DATA(ls_org_soc) WHERE companycode = ls_pend-companycode.
+          INSERT VALUE #( companycode        = ls_pend-companycode
+                          accountingdocument = ls_pend-accountingdocument
+                          fiscalyear         = ls_pend-fiscalyear
+                          ekorg              = ls_org_soc-purchasingorganization )
+                 INTO TABLE lt_org.
+        ENDLOOP.
+      ENDIF.
+    ENDLOOP.
+
+    " --- 4. Rangos de CAI de los proveedores (ZPFA_CAI) ---
+    SELECT ekorg, lifnr, cai, factl, facth
+      FROM zpfa_cai
+      FOR ALL ENTRIES IN @lt_pend
+      WHERE lifnr = @lt_pend-supplier
+      INTO TABLE @DATA(lt_rangos).
+    CHECK lt_rangos IS NOT INITIAL.
+
+    " --- 5. Asignar CAI: org. compras + acreedor + referencia en el rango ---
+    LOOP AT ct_result ASSIGNING FIELD-SYMBOL(<fs_res>)
+      WHERE cai IS INITIAL
+        AND supplier IS NOT INITIAL
+        AND invoicereference IS NOT INITIAL.
+
+      " Referencia sin guiones para comparar con FACTL / FACTH
+      DATA(lv_ref) = CONV fis_xblnr1(
+                       replace( val = <fs_res>-invoicereference sub = `-` with = `` occ = 0 ) ).
+
+      LOOP AT lt_org INTO DATA(ls_org)
+        WHERE companycode        = <fs_res>-companycode
+          AND accountingdocument = <fs_res>-accountingdocument
+          AND fiscalyear         = <fs_res>-fiscalyear.
+        LOOP AT lt_rangos INTO DATA(ls_rango)
+          WHERE lifnr = <fs_res>-supplier
+            AND ekorg = ls_org-ekorg
+            AND factl <= lv_ref
+            AND facth >= lv_ref
+            AND cai IS NOT INITIAL.
+          <fs_res>-cai = ls_rango-cai.
+          " Factura con CAI (HN): formato 000-000-00-00000000
+          <fs_res>-supplierinvoice = formatear_num_factura( <fs_res>-supplierinvoice ).
+          EXIT.
+        ENDLOOP.
+        IF <fs_res>-cai IS NOT INITIAL.
+          EXIT.
+        ENDIF.
+      ENDLOOP.
+    ENDLOOP.
+  ENDMETHOD.
+
+
   METHOD formatear_num_factura.
     " Formato SAR Honduras: establecimiento(3)-punto emisión(3)-tipo doc(2)-correlativo(8)
     " Solo aplica si el número tiene exactamente 16 dígitos; si no, se deja igual.
