@@ -36,7 +36,6 @@ CLASS zcl_fiap_ret_log DEFINITION
              fiscalyear              TYPE n LENGTH 4,
              documenttype            TYPE blart,
              supplierinvoice         TYPE c LENGTH 25, "Texto cabecera (BKTXT)
-             invoicereference        TYPE fis_xblnr1,  "Referencia factura (XBLNR), uso interno
              taxreference            TYPE char36,
              cai                     TYPE c LENGTH 40,
              documentdate            TYPE bldat,
@@ -323,7 +322,6 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
         <fs>-withholdingtaxcurrencyfc   = ls_bkpf-transactioncurrency.
         " Núm. Doc. Factura: texto de cabecera del documento contable (BKPF-BKTXT)
         <fs>-supplierinvoice  = ls_bkpf-accountingdocumentheadertext.
-        <fs>-invoicereference = ls_bkpf-documentreferenceid.
         <fs>-documenttype     = ls_bkpf-accountingdocumenttype.
         READ TABLE lt_ekbe INTO DATA(ls_ekbe) WITH KEY materialdocument     = <fs>-accountingdocument
                                                        materialdocumentyear = <fs>-fiscalyear.
@@ -647,7 +645,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     " 3ra búsqueda del CAI: solo para las filas que siguen sin CAI después
     " de ZPFA_FACT_CAI / ZI_RE_COM_PFA_CAI. Tabla ZPFA_CAI:
     "   LIFNR = acreedor, EKORG = organización de compras,
-    "   FACTL <= referencia de la factura (XBLNR) <= FACTH
+    "   FACTL <= Núm. Doc. Factura (texto de cabecera, BKTXT) <= FACTH
     " Organización de compras: la del pedido de la MIRO; si el documento no
     " viene de una MIRO con pedido, las organizaciones de compras de la sociedad.
     TYPES: BEGIN OF ty_doc,
@@ -671,7 +669,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     DATA(lt_pend) = ct_result.
     DELETE lt_pend WHERE cai IS NOT INITIAL
                       OR supplier IS INITIAL
-                      OR invoicereference IS INITIAL.
+                      OR supplierinvoice IS INITIAL.
     CHECK lt_pend IS NOT INITIAL.
     SORT lt_pend BY companycode accountingdocument fiscalyear.
     DELETE ADJACENT DUPLICATES FROM lt_pend
@@ -754,11 +752,12 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     LOOP AT ct_result ASSIGNING FIELD-SYMBOL(<fs_res>)
       WHERE cai IS INITIAL
         AND supplier IS NOT INITIAL
-        AND invoicereference IS NOT INITIAL.
+        AND supplierinvoice IS NOT INITIAL.
 
-      " Referencia sin guiones para comparar con FACTL / FACTH
-      DATA(lv_ref) = CONV fis_xblnr1(
-                       replace( val = <fs_res>-invoicereference sub = `-` with = `` occ = 0 ) ).
+      " Núm. Doc. Factura sin guiones ni espacios para comparar con FACTL / FACTH
+      DATA(lv_num) = replace( val = <fs_res>-supplierinvoice sub = `-` with = `` occ = 0 ).
+      CONDENSE lv_num NO-GAPS.
+      DATA(lv_ref) = CONV fis_xblnr1( lv_num ).
 
       LOOP AT lt_org INTO DATA(ls_org)
         WHERE companycode        = <fs_res>-companycode

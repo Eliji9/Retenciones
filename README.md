@@ -12,7 +12,7 @@ Reporte de retenciones en RAP / ABAP Cloud (S/4HANA Cloud Private).
 
 ## Ajustes
 
-- Nueva columna **CAI**: el `CONSEC` se obtiene de `ZI_COM_PFA_BASE` (sociedad, `BELNR` = documento MIRO obtenido de `I_JournalEntry`-`OriginalReferenceDocument` cuando `ReferenceDocumentType` = `RMRP`, `MIROGJAHR`) o, si no está ahí, de `ZI_RE_PFA_H` (`CompanyCode`, `DocumentNumber`, `DocumentYear` → `Consec`); el CAI se lee de `ZPFA_FACT_CAI` (CONSEC de `ZI_COM_PFA_BASE`) o de `ZI_RE_COM_PFA_CAI` (UUID de `ZI_RE_PFA_H`). Si sigue sin CAI, se busca en `ZPFA_CAI` por acreedor, organización de compras y referencia de la factura (XBLNR) dentro del rango `FACTL`–`FACTH`.
+- Nueva columna **CAI**: el `CONSEC` se obtiene de `ZI_COM_PFA_BASE` (sociedad, `BELNR` = documento MIRO obtenido de `I_JournalEntry`-`OriginalReferenceDocument` cuando `ReferenceDocumentType` = `RMRP`, `MIROGJAHR`) o, si no está ahí, de `ZI_RE_PFA_H` (`CompanyCode`, `DocumentNumber`, `DocumentYear` → `Consec`); el CAI se lee de `ZPFA_FACT_CAI` (CONSEC de `ZI_COM_PFA_BASE`) o de `ZI_RE_COM_PFA_CAI` (UUID de `ZI_RE_PFA_H`). Si sigue sin CAI, se busca en `ZPFA_CAI` por acreedor, organización de compras y Núm. Doc. Factura (texto de cabecera) dentro del rango `FACTL`–`FACTH`.
 - El filtro **Documento Contable** ahora se aplica (antes la DPC no lo leía).
 - `enriquecer_datos_z`: la lectura de `ZPFA_DATA` usa sociedad + documento + ejercicio (antes solo sociedad).
 - Llave de la entidad ampliada con `AccountingDocumentItem` y `WithholdingTaxType` para evitar filas con llave repetida en Fiori.
