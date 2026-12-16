@@ -647,8 +647,7 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     "   LIFNR = acreedor, EKORG = organización de compras,
     "   FACTL <= Núm. Doc. Factura (texto de cabecera, BKTXT) <= FACTH
     " Organización de compras: la del pedido de la MIRO; si el documento no
-    " viene de una MIRO con pedido, las organizaciones de compras de la sociedad;
-    " si tampoco hay, se busca sin filtrar por organización de compras.
+    " viene de una MIRO con pedido, las organizaciones de compras de la sociedad.
     TYPES: BEGIN OF ty_doc,
              companycode        TYPE bukrs,
              accountingdocument TYPE belnr_d,
@@ -750,7 +749,6 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
     CHECK lt_rangos IS NOT INITIAL.
 
     " --- 5. Asignar CAI: org. compras + acreedor + referencia en el rango ---
-    DATA lr_ekorg TYPE RANGE OF ekorg.
     LOOP AT ct_result ASSIGNING FIELD-SYMBOL(<fs_res>)
       WHERE cai IS INITIAL
         AND supplier IS NOT INITIAL
@@ -761,28 +759,24 @@ CLASS zcl_fiap_ret_log IMPLEMENTATION.
       CONDENSE lv_num NO-GAPS.
       DATA(lv_ref) = CONV fis_xblnr1( lv_num ).
 
-      " Organizaciones de compras candidatas del documento
-      CLEAR lr_ekorg.
       LOOP AT lt_org INTO DATA(ls_org)
         WHERE companycode        = <fs_res>-companycode
           AND accountingdocument = <fs_res>-accountingdocument
           AND fiscalyear         = <fs_res>-fiscalyear.
-        APPEND VALUE #( sign = 'I' option = 'EQ' low = ls_org-ekorg ) TO lr_ekorg.
-      ENDLOOP.
-      " Sin organización de compras determinable (p. ej. documentos de
-      " Real Estate que no vienen de MIRO): rango vacío = cualquier EKORG,
-      " se busca solo por acreedor + rango de facturas.
-
-      LOOP AT lt_rangos INTO DATA(ls_rango)
-        WHERE lifnr = <fs_res>-supplier
-          AND ekorg IN lr_ekorg
-          AND factl <= lv_ref
-          AND facth >= lv_ref
-          AND cai IS NOT INITIAL.
-        <fs_res>-cai = ls_rango-cai.
-        " Factura con CAI (HN): formato 000-000-00-00000000
-        <fs_res>-supplierinvoice = formatear_num_factura( <fs_res>-supplierinvoice ).
-        EXIT.
+        LOOP AT lt_rangos INTO DATA(ls_rango)
+          WHERE lifnr = <fs_res>-supplier
+            AND ekorg = ls_org-ekorg
+            AND factl <= lv_ref
+            AND facth >= lv_ref
+            AND cai IS NOT INITIAL.
+          <fs_res>-cai = ls_rango-cai.
+          " Factura con CAI (HN): formato 000-000-00-00000000
+          <fs_res>-supplierinvoice = formatear_num_factura( <fs_res>-supplierinvoice ).
+          EXIT.
+        ENDLOOP.
+        IF <fs_res>-cai IS NOT INITIAL.
+          EXIT.
+        ENDIF.
       ENDLOOP.
     ENDLOOP.
   ENDMETHOD.
